@@ -1,0 +1,164 @@
+{
+  "armed": false,
+  "name": "HEINZisDead",
+  "subtitle": "LAST TRANSMISSION",
+  "version": 1,
+  "check_in_days": 30,
+  "grace_days": 14,
+  "master_fingerprint": "",
+  "show_last_pulse": true,
+  "keepers": [
+    "keeper-a",
+    "keeper-b",
+    "keeper-c"
+  ],
+  "envelopes": [
+    {
+      "id": "env-01",
+      "codename": "HOMEBASE"
+    },
+    {
+      "id": "env-02",
+      "codename": "IRON HORSE"
+    },
+    {
+      "id": "env-03",
+      "codename": "SUNDAY TABLE"
+    },
+    {
+      "id": "env-04",
+      "codename": "OLD GUARD"
+    },
+    {
+      "id": "env-05",
+      "codename": "TWIN ONE"
+    },
+    {
+      "id": "env-06",
+      "codename": "TWIN TWO"
+    },
+    {
+      "id": "env-07",
+      "codename": "WILDCARD"
+    },
+    {
+      "id": "env-08",
+      "codename": "NORTH STAR"
+    },
+    {
+      "id": "env-09",
+      "codename": "CREW 01"
+    },
+    {
+      "id": "env-10",
+      "codename": "CREW 02"
+    },
+    {
+      "id": "env-11",
+      "codename": "CREW 03"
+    },
+    {
+      "id": "env-12",
+      "codename": "CREW 04"
+    },
+    {
+      "id": "env-13",
+      "codename": "CREW 05"
+    },
+    {
+      "id": "env-14",
+      "codename": "CREW 06"
+    },
+    {
+      "id": "env-15",
+      "codename": "CREW 07"
+    },
+    {
+      "id": "env-16",
+      "codename": "UNFINISHED"
+    }
+  ],
+  "special_envelopes": [
+    {
+      "id": "keepers",
+      "codename": "THE KEEPERS",
+      "note": "Read Me First, Keeper Protocol, The Practical. Keepers only."
+    },
+    {
+      "id": "epitaph",
+      "codename": "EPITAPH",
+      "note": "Public. Shown on the site the day the signal is lost."
+    },
+    {
+      "id": "last-drop",
+      "codename": "LAST DROP",
+      "note": "Public. The final track, released on the birthday."
+    },
+    {
+      "id": "keeper-a",
+      "codename": "KEEPER A",
+      "note": "Optional personal letter to this Keeper, delivered on Day 30.",
+      "optional": true
+    },
+    {
+      "id": "keeper-b",
+      "codename": "KEEPER B",
+      "note": "Optional personal letter to this Keeper, delivered on Day 30.",
+      "optional": true
+    },
+    {
+      "id": "keeper-c",
+      "codename": "KEEPER C",
+      "note": "Optional personal letter to this Keeper, delivered on Day 30.",
+      "optional": true
+    }
+  ],
+  "stages": [
+    {
+      "id": "signal",
+      "label": "SIGNAL LOST",
+      "day": 0,
+      "kind": "signal",
+      "to": "everyone"
+    },
+    {
+      "id": "practical",
+      "label": "THE PRACTICAL",
+      "day": 0,
+      "kind": "envelope",
+      "to": "keepers",
+      "envelope": "keepers"
+    },
+    {
+      "id": "epitaph",
+      "label": "EPITAPH",
+      "day": 0,
+      "kind": "publish",
+      "envelope": "epitaph"
+    },
+    {
+      "id": "envelopes",
+      "label": "ENVELOPES",
+      "day": 30,
+      "kind": "envelope",
+      "to": "each"
+    },
+    {
+      "id": "the-file",
+      "label": "THE FLY ON THE WALL",
+      "day": 90,
+      "kind": "share",
+      "to": "keepers"
+    },
+    {
+      "id": "last-drop",
+      "label": "LAST DROP",
+      "annual": "05-31",
+      "min_day": 7,
+      "kind": "publish",
+      "envelope": "last-drop",
+      "notify": "everyone"
+    }
+  ],
+  "public_links": []
+}

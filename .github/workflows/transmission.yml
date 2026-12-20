@@ -1,0 +1,53 @@
+name: Last Transmission
+
+on:
+  schedule:
+    - cron: "17 15 * * *"   # every day, 8:17 am Mountain
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "pulse = I'm alive · test = preview every message to my inbox · run = normal daily check"
+        type: choice
+        options: [pulse, test, run]
+        default: pulse
+      source:
+        description: "where the pulse came from (e.g. iphone-health: 4231 steps)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: last-transmission
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signal check
+        env:
+          ACTION: ${{ github.event_name == 'schedule' && 'run' || inputs.action }}
+          PULSE_SOURCE: ${{ inputs.source }}
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MASTER_KEY: ${{ secrets.MASTER_KEY }}
+          RECIPIENTS: ${{ secrets.RECIPIENTS }}
+          SHARE_D: ${{ secrets.SHARE_D }}
+        run: python3 engine/switch.py
+
+      # Always save state, even if a send failed halfway, so nobody gets an email twice.
+      # The daily commit also keeps the repo active, so GitHub never pauses the schedule.
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name  "last-transmission"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/state.json docs/status.json
+          git commit -m "signal check $(date -u +%F)" || exit 0
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          exit 1

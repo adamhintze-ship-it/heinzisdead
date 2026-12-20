@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HEINZisDead // SEAL</title><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#070707">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div class="wrap">
+  <div class="nav"><a href="./">← HEINZisDead</a><span>THE WORKSHOP</span></div>
+  <div class="kicker">For Heinz only</div>
+  <div class="big" style="margin:10px 0 6px">Seal an envelope.</div>
+  <p class="note">Everything here happens on this device. The letter is encrypted before it ever leaves your hands, and only the switch can make the key that opens it.</p>
+
+  <div class="panel">
+    <h2>1 · Master key</h2>
+    <input id="master" type="password" placeholder="Paste your master key" autocomplete="off" spellcheck="false">
+    <div class="note" id="fp">&nbsp;</div>
+    <button class="btn ghost" id="gen" style="margin-top:10px">Generate a new master key</button>
+    <div id="genBox" class="hidden" style="margin-top:16px">
+      <p class="note warn">Do this once, ever. Save this key in your password manager now. Then add it on GitHub as the MASTER_KEY secret. Lose it and nothing can be sealed or opened.</p>
+      <input id="genOut" readonly onclick="this.select()">
+      <p class="note">Fingerprint: <b id="genFp" style="color:#fff"></b> · put it in transmission.json as master_fingerprint.</p>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2 · Envelope</h2>
+    <label>Codename</label><select id="env"></select>
+    <label>Addressed to (shows on the letter)</label><input id="to" placeholder="Mom">
+    <label>Title (optional)</label><input id="title" placeholder="">
+    <label>The letter</label><textarea id="body" placeholder="Write it the way you'd say it."></textarea>
+    <div class="note" id="draftNote">Drafts save on this device only.</div>
+    <label style="display:block;margin-top:14px">Voice memo, photos, the track (optional)</label><input id="files" type="file" multiple>
+    <div class="note" id="fileNote"></div>
+  </div>
+
+  <button class="btn" id="seal">Seal it</button>
+  <div class="note" id="out" style="margin-top:18px"></div>
+  <div class="panel hidden" id="previewBox"><h2>Preview, exactly as they'll see it</h2><div id="preview"></div></div>
+  <div class="foot">AES-256-GCM · HKDF-SHA256 · NOTHING LEAVES THIS DEVICE</div>
+</div>
+<script src="hzd.js"></script><script src="render.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id), E = HZDRender.esc;
+  const gh = location.hostname.endsWith('github.io') ? [location.hostname.split('.')[0], location.pathname.split('/').filter(Boolean)[0]] : null;
+  const cfg = await (await fetch('transmission.json', { cache: 'no-store' })).json();
+  const all = cfg.envelopes.concat(cfg.special_envelopes);
+  $('env').innerHTML = all.map(e => `<option value="${e.id}">${E(e.codename)} · ${e.id}${e.note ? ' · ' + E(e.note) : ''}</option>`).join('');
+  let fpOK = false;
+  $('master').oninput = async () => {
+    const v = $('master').value.trim(); fpOK = false;
+    if (!v) { $('fp').innerHTML = '&nbsp;'; return; }
+    try {
+      const fp = await HZD.fingerprint(v);
+      if (cfg.master_fingerprint && fp !== cfg.master_fingerprint) { $('fp').innerHTML = `<span class="err">Fingerprint ${fp} doesn't match this transmission (${cfg.master_fingerprint}). Wrong key.</span>`; return; }
+      fpOK = true; $('fp').innerHTML = `<span class="ok">Key accepted · ${fp}</span>${cfg.master_fingerprint ? '' : ' <span class="warn">(no fingerprint set in transmission.json yet)</span>'}`;
+    } catch (e) { $('fp').innerHTML = `<span class="err">${E(e.message)}</span>`; }
+  };
+  $('gen').onclick = async () => {
+    if (cfg.master_fingerprint && !confirm('This transmission already has a master key. A new one would make every sealed envelope unreadable. Continue?')) return;
+    const k = HZD.newMaster(); $('genOut').value = k; $('genFp').textContent = await HZD.fingerprint(k);
+    $('genBox').classList.remove('hidden'); $('master').value = k; $('master').oninput();
+  };
+  // drafts
+  const dk = () => 'hzd-draft-' + $('env').value;
+  const load = () => { const d = JSON.parse(localStorage.getItem(dk()) || '{}'); $('to').value = d.to || ''; $('title').value = d.title || ''; $('body').value = d.body || ''; };
+  const save = () => localStorage.setItem(dk(), JSON.stringify({ to: $('to').value, title: $('title').value, body: $('body').value }));
+  $('env').onchange = load; ['to', 'title', 'body'].forEach(i => $(i).oninput = save); load();
+  $('files').onchange = () => { const mb = [...$('files').files].reduce((a, f) => a + f.size, 0) / 1e6; $('fileNote').innerHTML = mb > 60 ? `<span class="err">${mb.toFixed(1)} MB. Keep it under 60 MB per envelope.</span>` : mb ? `${mb.toFixed(1)} MB attached` : ''; };
+  const b64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+
+  $('seal').onclick = async () => {
+    const master = $('master').value.trim(), id = $('env').value;
+    if (!fpOK) { $('out').innerHTML = '<span class="err">Enter your master key first.</span>'; return; }
+    if (!$('body').value.trim() && !$('files').files.length) { $('out').innerHTML = '<span class="err">The envelope is empty.</span>'; return; }
+    $('seal').disabled = true; $('out').textContent = 'Sealing…';
+    try {
+      const files = []; for (const f of $('files').files) files.push({ name: f.name, type: f.type, data: await b64(f) });
+      const payload = { v: 1, id, to: $('to').value.trim(), title: $('title').value.trim(), body: $('body').value, files, sealed_at: new Date().toISOString() };
+      const key = await HZD.envelopeKey(master, id);
+      const bytes = await HZD.seal(key, payload);
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' })); a.download = id + '.enc'; a.click();
+      const up = gh ? `https://github.com/${gh[0]}/${gh[1]}/upload/main/docs/vault` : null;
+      $('out').innerHTML = `<span class="ok">Sealed ${E(id)}.enc (${(bytes.length / 1e6).toFixed(2)} MB).</span><br>Last step: upload it to <b>docs/vault/</b> on GitHub${up ? `: <a href="${up}" target="_blank" rel="noopener">open the upload page</a>` : ''}. Same name replaces the old version.`;
+      $('previewBox').classList.remove('hidden'); HZDRender.show($('preview'), await HZD.unseal(key, bytes), { speed: 0 });
+    } catch (e) { $('out').innerHTML = `<span class="err">${E(e.message)}</span>`; }
+    $('seal').disabled = false;
+  };
+})();
+</script>
+</body></html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HEINZisDead // KEYS</title><meta name="robots" content="noindex"><meta name="theme-color" content="#070707">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div class="wrap">
+  <div class="nav noprint"><a href="./">← HEINZisDead</a><span><a href="#" id="tCombine">COMBINE</a> · <a href="#" id="tSplit">SPLIT</a></span></div>
+
+  <section id="combine">
+    <div class="kicker">The Fly on the Wall</div>
+    <div class="big" style="margin:10px 0 6px">Put the key back together.</div>
+    <p class="note">Any two pieces open it: two Keeper cards, or one card plus the share the switch emailed on Day 90. This runs on your device only.</p>
+    <div class="panel">
+      <label>First share</label><input id="c1" placeholder="HZD-2A-…" autocomplete="off" spellcheck="false">
+      <label>Second share</label><input id="c2" placeholder="HZD-2D-…" autocomplete="off" spellcheck="false">
+      <button class="btn" id="doCombine">Combine</button>
+      <div id="cOut" style="margin-top:18px"></div>
+    </div>
+    <p class="note">Then open <b>fly-on-the-wall.7z</b> with 7-Zip (Windows, Mac: Keka or The Unarchiver, iPhone: iZip) using that password. Follow every entry's instruction: TELL, KEEP, or BURN.</p>
+  </section>
+
+  <section id="split" class="hidden">
+    <div class="kicker noprint">For Heinz only</div>
+    <div class="big noprint" style="margin:10px 0 6px">Cut the key.</div>
+    <p class="note noprint">Type the archive password. It's split into four cards, any two open it. Print the Keeper cards, seal each in an envelope, and hand them over. Card D goes into GitHub as the SHARE_D secret. Never write the password itself anywhere else.</p>
+    <div class="panel noprint">
+      <label>Archive password</label><input id="secret" type="password" autocomplete="off">
+      <label>Card A holder</label><input id="hA" value="Keeper A">
+      <label>Card B holder</label><input id="hB" value="Keeper B">
+      <label>Card C holder</label><input id="hC" value="Keeper C">
+      <button class="btn" id="doSplit">Cut into 4 cards</button>
+      <div id="sErr" class="note err" style="margin-top:10px"></div>
+    </div>
+    <div id="cards"></div>
+    <button class="btn ghost noprint hidden" id="print" onclick="print()">Print the cards</button>
+  </section>
+  <div class="foot noprint">SHAMIR SECRET SHARING · 2 OF 4 · GF(256)</div>
+</div>
+<script src="hzd.js"></script>
+<script>
+const $ = id => document.getElementById(id), E = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const mode = m => { $('combine').classList.toggle('hidden', m !== 'combine'); $('split').classList.toggle('hidden', m !== 'split'); };
+$('tCombine').onclick = e => { e.preventDefault(); mode('combine'); };
+$('tSplit').onclick = e => { e.preventDefault(); mode('split'); };
+if (location.hash === '#split') mode('split');
+$('doCombine').onclick = async () => {
+  try {
+    const pw = await HZD.combine([$('c1').value, $('c2').value]);
+    $('cOut').innerHTML = `<div class="note ok">The key is whole.</div><input readonly value="${E(pw)}" onclick="this.select()" style="font-size:18px;color:#fff">`;
+  } catch (e) { $('cOut').innerHTML = `<div class="note err">${E(e.message)}</div>`; }
+};
+$('doSplit').onclick = async () => {
+  const s = $('secret').value; $('sErr').textContent = '';
+  if (s.length < 12) { $('sErr').textContent = 'Use a password of at least 12 characters.'; return; }
+  const shares = await HZD.split(s, 4, 2);
+  if (await HZD.combine([shares[1], shares[3]]) !== s) { $('sErr').textContent = 'Self-check failed. Try again.'; return; }
+  const holders = [$('hA').value, $('hB').value, $('hC').value, 'THE SWITCH'];
+  $('cards').innerHTML = shares.map((sh, i) => `
+    <div class="card ${i === 3 ? 'noprint' : ''}">
+      <div style="display:flex;justify-content:space-between"><span class="kicker">HEINZisDead // KEY CARD</span><span class="stamp" style="font-size:11px">SHARE ${'ABCD'[i]}</span></div>
+      <div style="margin:14px 0 6px;font-size:12px">HOLDER: ${E(holders[i])}</div>
+      <div class="share">${E(sh)}</div>
+      <div style="font-size:10px;margin-top:12px;opacity:.7">ANY 2 OF 4 CARDS OPEN THE FLY ON THE WALL. OPEN ONLY AFTER DAY 90. COMBINE AT ${E(location.href.split('#')[0])}</div>
+      ${i === 3 ? '<div class="note warn noprint" style="margin-top:10px">Do not print this one. Paste it into GitHub as the SHARE_D secret.</div>' : ''}
+    </div>`).join('');
+  $('print').classList.remove('hidden'); $('secret').value = '';
+};
+</script>
+</body></html>

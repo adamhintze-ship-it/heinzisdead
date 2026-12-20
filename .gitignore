@@ -1,0 +1,4 @@
+recipients.json
+*.tmp
+__pycache__/
+recipients.template.json

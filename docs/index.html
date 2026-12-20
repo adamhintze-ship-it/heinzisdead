@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HEINZisDead // LAST TRANSMISSION</title>
+<meta name="description" content="A transmission that sends itself.">
+<meta property="og:title" content="HEINZisDead // LAST TRANSMISSION"><meta property="og:description" content="A transmission that sends itself.">
+<meta name="theme-color" content="#070707">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div class="wrap">
+  <div class="nav"><span>HZD // 001</span><span><a href="open.html">OPEN</a> &nbsp;·&nbsp; <a href="keys.html">KEYS</a></span></div>
+
+  <div class="kicker" id="kick">Transmission status</div>
+  <h1 class="title"><span class="glitch" data-t="HEINZisDead">HEINZisDead</span></h1>
+  <div class="sub">LAST TRANSMISSION</div>
+
+  <div class="panel">
+    <h2>Signal</h2>
+    <div class="big" id="headline"><span class="dot off"></span>CONNECTING…</div>
+    <svg class="ekg" id="ekg" viewBox="0 0 600 90" preserveAspectRatio="none"><path id="ekgpath" d="M0 45 H150 L165 45 L175 20 L188 75 L200 8 L214 82 L226 45 H330 L345 45 L355 22 L368 72 L380 10 L394 80 L406 45 H600"/></svg>
+    <div id="rows" style="margin-top:12px"></div>
+  </div>
+
+  <p class="lede" id="lede"></p>
+
+  <div class="panel hidden" id="epitaphBox"><h2>Epitaph</h2><div id="epitaph"></div></div>
+  <div class="panel hidden" id="timelineBox"><h2>The schedule</h2><ul class="timeline" id="timeline"></ul>
+    <p class="note" style="margin-top:14px">Each stage releases itself. Nobody can hold it back. If you were meant to get something, it comes to your email.</p></div>
+  <div class="panel hidden" id="dropBox"><h2>Last Drop</h2><div id="drop"></div></div>
+  <div class="panel hidden" id="linksBox"><h2>The Catalog</h2><div id="links"></div></div>
+
+  <div class="foot">THIS PAGE UPDATES ITSELF · NO ONE RUNS IT · <span id="checked"></span></div>
+</div>
+<script src="hzd.js"></script><script src="render.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id), E = HZDRender.esc;
+  const gh = location.hostname.endsWith('github.io') ? [location.hostname.split('.')[0], location.pathname.split('/').filter(Boolean)[0]] : null;
+  const raw = p => gh ? `https://raw.githubusercontent.com/${gh[0]}/${gh[1]}/main/docs/${p}` : p;
+  async function getJSON(p) {
+    for (const u of [raw(p), p]) { try { const r = await fetch(u + '?t=' + Date.now(), { cache: 'no-store' }); if (r.ok) return r.json(); } catch (e) {} }
+    return null;
+  }
+  const [st, cfg] = await Promise.all([getJSON('status.json'), getJSON('transmission.json')]);
+  if (!st) { $('headline').innerHTML = '<span class="dot off"></span>NO SIGNAL'; return; }
+  const ago = n => n == null ? '—' : n === 0 ? 'today' : n === 1 ? '1 day ago' : `${n} days ago`;
+  const fmt = s => s ? new Date(s).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—';
+  const rows = [];
+  const S = {
+    ARMING: ['amber', 'SYSTEM ARMING', 'Everything is sealed and waiting. The switch is not live yet.'],
+    LIVE: ['', 'SIGNAL // LIVE', 'Nothing to see here. Hopefully for a long time. If this line ever goes flat, check your email.'],
+    SILENT: ['amber', 'SIGNAL // WEAK', 'He has gone quiet. The machine has asked him to check in.'],
+    RESURRECTED: ['', 'FALSE ALARM // STILL HERE', 'The switch fired. He came back. Everything stays sealed.'],
+    ENDED: ['red', 'SIGNAL LOST', 'He set this up himself, to say the things he wanted said, to the people he wanted to hear them. It runs on its own now.']
+  }[st.state] || ['off', st.state, ''];
+  $('headline').innerHTML = `<span class="dot ${S[0]}"></span>${S[1]}`;
+  $('lede').textContent = S[2];
+  if (st.state === 'ENDED') { $('ekg').classList.add('dead'); $('ekgpath').setAttribute('d', 'M0 45 H600'); $('kick').textContent = 'Transmission in progress'; }
+  if (st.state !== 'ENDED' && st.last_pulse) rows.push(['Last pulse', ago(st.days_silent)]);
+  if (st.fired_at) rows.push(['Signal lost', fmt(st.fired_at)]);
+  rows.push(['Sealed transmissions', String(st.sealed ?? '—')]);
+  rows.push(['Engine', st.armed ? 'ARMED' : 'STANDBY']);
+  $('rows').innerHTML = rows.map(r => `<div class="row"><span>${E(r[0])}</span><span>${E(r[1])}</span></div>`).join('');
+  $('checked').textContent = st.checked_at ? 'LAST CHECK ' + fmt(st.checked_at).toUpperCase() : '';
+
+  if (st.timeline && st.timeline.length) {
+    $('timelineBox').classList.remove('hidden');
+    $('timeline').innerHTML = st.timeline.map(t => `<li class="${t.released ? 'done' : ''}"><i></i><span>${E(t.label)}</span><span>${t.released ? 'RELEASED' : fmt(t.date)}</span></li>`).join('');
+  }
+  async function openPublic(id) {
+    const key = (st.public_keys || {})[id]; if (!key) return null;
+    try { const r = await fetch('vault/' + id + '.enc', { cache: 'no-store' }); if (!r.ok) return null; return await HZD.unseal(key, await r.arrayBuffer()); } catch (e) { return null; }
+  }
+  const ep = await openPublic('epitaph');
+  if (ep) { $('epitaphBox').classList.remove('hidden'); HZDRender.show($('epitaph'), ep, { speed: 22 }); }
+  const dropT = (st.timeline || []).find(t => t.id === 'last-drop');
+  const drop = await openPublic('last-drop');
+  if (drop) { $('dropBox').classList.remove('hidden'); HZDRender.show($('drop'), drop, { speed: 0 }); }
+  else if (dropT) {
+    $('dropBox').classList.remove('hidden');
+    const tick = () => { const ms = new Date(dropT.date) - Date.now(); if (ms <= 0) { $('drop').innerHTML = '<div class="big">DROPPING TODAY</div>'; return; }
+      const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60, s = Math.floor(ms / 1e3) % 60;
+      $('drop').innerHTML = `<div class="big">${d}d ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}</div><div class="note">One more track. ${E(fmt(dropT.date))}. His birthday.</div>`; };
+    tick(); setInterval(tick, 1000);
+  }
+  if (cfg && cfg.public_links && cfg.public_links.length) {
+    $('linksBox').classList.remove('hidden');
+    $('links').innerHTML = cfg.public_links.map(l => `<div class="row"><span>${E(l.label)}</span><span><a href="${E(l.url)}" target="_blank" rel="noopener">Listen →</a></span></div>`).join('');
+  }
+})();
+</script>
+</body></html>

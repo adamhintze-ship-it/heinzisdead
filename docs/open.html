@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>HEINZisDead // ENVELOPE</title><meta name="robots" content="noindex"><meta name="theme-color" content="#070707">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div class="wrap">
+  <div class="nav"><a href="./">← HEINZisDead</a><span>SEALED ENVELOPE</span></div>
+
+  <section id="ask" class="hidden">
+    <div class="kicker">Envelope</div>
+    <div class="big" style="margin:12px 0 18px">Paste the link from your email.</div>
+    <input id="linkIn" placeholder="https://…/open.html#env-…" autocomplete="off">
+    <button class="btn" id="go">Open</button>
+  </section>
+
+  <section id="gate" class="hidden" style="text-align:center;padding-top:8vh">
+    <div class="stamp" id="stamp">SEALED</div>
+    <div class="kicker" style="margin-top:34px">Codename</div>
+    <div class="big" id="code" style="font-size:clamp(30px,8vw,54px);margin:10px 0 30px">—</div>
+    <p class="note" style="max-width:420px;margin:0 auto 30px">This was written for one person. It opens here, on your device. Nothing is sent anywhere.</p>
+    <button class="btn" id="begin">Begin transmission</button>
+    <div class="note" id="status" style="margin-top:22px;min-height:20px"></div>
+  </section>
+
+  <section id="out" class="hidden"></section>
+  <div class="foot">AES-256 · OPENED ON YOUR DEVICE ONLY</div>
+</div>
+<script src="hzd.js"></script><script src="render.js"></script>
+<script>
+(async () => {
+  const $ = id => document.getElementById(id);
+  const gh = location.hostname.endsWith('github.io') ? [location.hostname.split('.')[0], location.pathname.split('/').filter(Boolean)[0]] : null;
+  const srcs = p => [p].concat(gh ? [`https://raw.githubusercontent.com/${gh[0]}/${gh[1]}/main/docs/${p}`] : []);
+  function parse(h) { const m = String(h).replace(/^.*#/, '').match(/^([a-z0-9-]+)\.([A-Za-z0-9_-]{43})$/); return m ? { id: m[1], key: m[2] } : null; }
+  let t = parse(location.hash);
+  if (!t) {
+    $('ask').classList.remove('hidden');
+    $('go').onclick = () => { const p = parse($('linkIn').value); if (p) { location.hash = p.id + '.' + p.key; location.reload(); } else $('linkIn').style.borderColor = 'var(--red2)'; };
+    return;
+  }
+  history.replaceState(null, '', location.pathname + '#sealed');      // keep the key out of view and out of history
+  let cfg = null;
+  for (const u of srcs('transmission.json')) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) { cfg = await r.json(); break; } } catch (e) {} }
+  const all = cfg ? cfg.envelopes.concat(cfg.special_envelopes) : [];
+  $('code').textContent = (all.find(e => e.id === t.id) || {}).codename || t.id.toUpperCase();
+  $('gate').classList.remove('hidden');
+  $('begin').onclick = async () => {
+    $('begin').disabled = true;
+    const lines = ['LOCATING ENVELOPE…', 'VERIFYING SEAL…', 'DECRYPTING…'];
+    for (const l of lines) { $('status').textContent = l; await new Promise(r => setTimeout(r, 650)); }
+    let bytes = null;
+    for (const u of srcs('vault/' + t.id + '.enc')) { try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) { bytes = await r.arrayBuffer(); break; } } catch (e) {} }
+    if (!bytes) { $('status').innerHTML = '<span class="err">Envelope not found.</span>'; $('begin').disabled = false; return; }
+    try {
+      const p = await HZD.unseal(t.key, bytes);
+      $('stamp').textContent = 'OPENED';
+      await new Promise(r => setTimeout(r, 500));
+      $('gate').classList.add('hidden'); $('out').classList.remove('hidden');
+      await HZDRender.show($('out'), p, { speed: 24 });
+    } catch (e) { $('status').innerHTML = `<span class="err">${HZDRender.esc(e.message)}</span>`; $('begin').disabled = false; }
+  };
+})();
+</script>
+</body></html>
