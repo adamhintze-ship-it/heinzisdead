@@ -1,1 +1,13 @@
-{"name":"HEINZisDead","state":"ARMING","armed":false,"last_pulse":null,"days_silent":0,"fired_at":null,"timeline":[],"public_keys":{},"sealed":0,"checked_at":null,"resurrected_at":null}
+{
+  "armed": false,
+  "checked_at": "2026-12-21T11:12:18Z",
+  "days_silent": 0,
+  "fired_at": null,
+  "last_pulse": "2026-12-21",
+  "name": "HEINZisDead",
+  "public_keys": {},
+  "resurrected_at": null,
+  "sealed": 0,
+  "state": "ARMING",
+  "timeline": []
+}

@@ -1,1 +1,17 @@
-{"armed": false, "last_pulse": null, "fired_at": null, "reminders": [], "sent": {}, "published": {}, "history": []}
+{
+  "armed": false,
+  "failures": {},
+  "fired_at": null,
+  "history": [
+    {
+      "at": "2026-12-21T11:12:18Z",
+      "event": "born"
+    }
+  ],
+  "last_human_pulse": "2026-12-21T11:12:18Z",
+  "last_pulse": "2026-12-21T11:12:18Z",
+  "published": {},
+  "reminders": [],
+  "reported": {},
+  "sent": {}
+}
