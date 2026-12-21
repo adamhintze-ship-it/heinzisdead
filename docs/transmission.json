@@ -160,5 +160,9 @@
       "notify": "everyone"
     }
   ],
-  "public_links": []
+  "public_links": [],
+  "auto_pulse_cap_days": 90,
+  "auto_sources": [
+    "iphone"
+  ]
 }

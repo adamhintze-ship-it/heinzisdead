@@ -49,6 +49,22 @@ Any of these resets the clock:
 ## Writing
 Open `/seal.html`, pick a codename, write, attach a voice memo or track, Seal. Upload the `.enc` file to `docs/vault/`. Re-seal any time; the newest upload wins.
 
+## Fail-safes (built in)
+| What could break | What happens instead |
+|---|---|
+| GitHub pauses the schedule after 60 quiet days | Every run re-enables its own workflow, and the engine commits daily. |
+| GitHub skips a scheduled run | It runs twice a day, and every run catches up on anything that's due. |
+| A run crashes | It retries itself after 5 minutes, then again at the next run. Each message is recorded only once it's sent, so nobody gets duplicates. |
+| Gmail dies (app password revoked, account locked or deleted) | The pulse check is skipped and the clock keeps running. Mail goes out through the backup route (`SMTP2_*` secrets). |
+| A send fails or bounces | Three tries per route, then it retries daily. The Keepers get a **DELIVERY REPORT** naming anyone the machine couldn't reach, so they can reach that person by hand. |
+| A recipient has no email | It's listed in the monthly check now, and in the Keepers' delivery report later. |
+| Someone else carries your phone | Phone pulses count for only 90 days after your last personal check-in. At day 76 you get a HUMAN CHECK-IN NEEDED email. |
+| Bad RECIPIENTS JSON | The switch still fires and the site still flatlines. Messages use codenames, and the monthly check flags it. |
+| Everything online fails | Keepers hold printed cards with the site URL. The site and its public timeline are the passive channel. |
+
+### Backup mail route (secrets)
+`SMTP2_HOST`, `SMTP2_PORT` (587 or 465), `SMTP2_USER`, `SMTP2_PASS`, `SMTP2_FROM`. Use a second Gmail with its own app password (`smtp.gmail.com`, 587), or any free SMTP relay.
+
 ## Keeping it alive after you're gone
 - The engine commits once a day, so GitHub never pauses the schedule.
 - In Google Inactive Account Manager, set the timeout to 18 months and **do not** let it delete the account, or Gmail can't send the late stages.

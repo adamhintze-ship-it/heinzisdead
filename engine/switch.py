@@ -36,7 +36,11 @@ MASTER = os.environ.get("MASTER_KEY", "").strip()
 SHARE_D = os.environ.get("SHARE_D", "").strip()
 _repo = os.environ.get("GITHUB_REPOSITORY", "")
 SITE = (os.environ.get("SITE_URL") or (f"https://{_repo.split('/')[0].lower()}.github.io/{_repo.split('/')[1]}" if "/" in _repo else "")).rstrip("/")
+# Backup mail route, used when Gmail refuses (revoked app password, locked or deleted account).
+# Any SMTP server works: a second Gmail with its own app password, or a free relay (Brevo, etc.).
+SMTP2 = {k: os.environ.get("SMTP2_" + k, "").strip() for k in ("HOST", "PORT", "USER", "PASS", "FROM")}
 OUTBOX = []  # dry-run record
+FAILS = []   # sends that failed on every route this run
 
 
 # ───────────────────────── helpers ─────────────────────────
@@ -81,7 +85,8 @@ CFG = load_json(CFG_PATH)
 # Armed lives in transmission.json ("armed": true) so going live is a one-line edit; the ARMED variable can override.
 ARMED = (os.environ.get("ARMED") or str(CFG.get("armed", False))).strip().lower() == "true"
 STATE = load_json(STATE_PATH, {}) or {}
-for k, v in {"last_pulse": None, "fired_at": None, "reminders": [], "sent": {}, "published": {}, "history": []}.items():
+for k, v in {"last_pulse": None, "last_human_pulse": None, "fired_at": None, "reminders": [], "sent": {}, "published": {},
+             "history": [], "failures": {}, "reported": {}}.items():
     STATE.setdefault(k, v)
 
 def recipients():
@@ -90,7 +95,8 @@ def recipients():
     if not raw: return {}
     try: return json.loads(raw)
     except json.JSONDecodeError as e:
-        raise SystemExit(f"RECIPIENTS secret is not valid JSON: {e}")
+        log(f"RECIPIENTS secret is not valid JSON ({e}); continuing with codenames only")
+        return {}
 
 PEOPLE = recipients()
 KEEPERS = CFG["keepers"]
@@ -125,7 +131,6 @@ border:1px solid #2a2a2a;padding:30px;color:#e8e6e1;font-family:-apple-system,He
 {p}{b}<div style="font-family:monospace;color:#555;font-size:11px;margin-top:30px">Automated transmission. Adam set this up himself. Replies are not read.</div>
 </div></div>"""
 
-_smtp = None
 def send(pid, to_addr, subject, paragraphs, button=None, test=False):
     real = ARMED and not test
     rcpt = to_addr if real else OWNER
@@ -149,14 +154,49 @@ def send(pid, to_addr, subject, paragraphs, button=None, test=False):
     msg.add_alternative(render_html(subject, paragraphs, button), subtype="html")
     if DRY:
         OUTBOX.append((pid, rcpt, subj)); log(f"DRY send → {pid} <{rcpt}>: {subj}"); return True
-    global _smtp
-    if _smtp is None:
-        _smtp = smtplib.SMTP("smtp.gmail.com", 587, timeout=60)
-        _smtp.starttls(context=ssl.create_default_context())
-        _smtp.login(OWNER, APP_PW)
-    _smtp.send_message(msg)
-    log(f"sent → {pid}: {subj}")
-    return True
+    if deliver(msg):
+        log(f"sent → {pid}: {subj}"); STATE["failures"].pop(pid + ":" + subject, None); return True
+    k = pid + ":" + subject
+    STATE["failures"][k] = {"first": STATE["failures"].get(k, {}).get("first", iso(NOW)), "last": iso(NOW)}
+    FAILS.append((pid, subject)); log(f"FAILED → {pid}: {subj} (will retry next run)")
+    return False
+
+
+_routes = {}
+def _connect(route):
+    if route == "gmail":
+        if not APP_PW: raise RuntimeError("no Gmail app password")
+        c = smtplib.SMTP("smtp.gmail.com", 587, timeout=60)
+        c.starttls(context=ssl.create_default_context()); c.login(OWNER, APP_PW); return c
+    if not SMTP2["HOST"]: raise RuntimeError("no backup SMTP configured")
+    port = int(SMTP2["PORT"] or 587)
+    if port == 465:
+        c = smtplib.SMTP_SSL(SMTP2["HOST"], port, timeout=60, context=ssl.create_default_context())
+    else:
+        c = smtplib.SMTP(SMTP2["HOST"], port, timeout=60); c.starttls(context=ssl.create_default_context())
+    if SMTP2["USER"]: c.login(SMTP2["USER"], SMTP2["PASS"])
+    return c
+
+def deliver(msg):
+    """Try Gmail, then the backup route, three attempts each, reconnecting between tries."""
+    import time
+    for route in ("gmail", "backup"):
+        if route == "backup":
+            if not SMTP2["HOST"]: break
+            sender = SMTP2["FROM"] or SMTP2["USER"]
+            del msg["From"]; msg["From"] = f"HEINZisDead <{sender}>"
+            if "Reply-To" not in msg: msg["Reply-To"] = OWNER
+        for attempt in range(3):
+            try:
+                if route not in _routes: _routes[route] = _connect(route)
+                _routes[route].send_message(msg); return True
+            except Exception as e:
+                log(f"{route} attempt {attempt + 1} failed: {type(e).__name__}: {e}")
+                try: _routes.pop(route).quit()
+                except Exception: pass
+                if isinstance(e, smtplib.SMTPAuthenticationError) or "no " in str(e)[:3]: break
+                time.sleep(5 * (attempt + 1))
+    return False
 
 
 def find_pulse(since):
@@ -165,7 +205,17 @@ def find_pulse(since):
     if DRY:
         p = os.environ.get("HZD_FAKE_PULSE")
         return parse(p) if p else None
-    M = imaplib.IMAP4_SSL("imap.gmail.com")
+    if not APP_PW: return None
+    try:
+        return _imap_pulse(since)
+    except Exception as e:
+        # A dead mailbox must never stop the switch. No pulse found = the clock keeps running.
+        log(f"pulse check failed ({type(e).__name__}: {e}); counting as no pulse")
+        STATE["pulse_check_failed"] = iso(NOW)
+        return None
+
+def _imap_pulse(since):
+    M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=60)
     M.login(OWNER, APP_PW)
     sent_box = '"[Gmail]/Sent Mail"'
     typ, boxes = M.list()
@@ -312,6 +362,10 @@ def preflight():
         problems.append("MASTER_KEY does not match master_fingerprint in transmission.json")
     if not SITE: problems.append("SITE_URL variable is missing")
     if not SHARE_D: problems.append("SHARE_D secret is missing (Day 90 key share)")
+    if not SMTP2["HOST"]: problems.append("no backup mail route (SMTP2_* secrets); if Gmail dies, nothing sends")
+    if STATE.get("pulse_check_failed") and (NOW - parse(STATE["pulse_check_failed"])).days < 31:
+        problems.append(f"Gmail pulse check failed on {STATE['pulse_check_failed'][:10]}; check the app password")
+    for k, v in STATE["failures"].items(): problems.append(f"undelivered since {v['first'][:10]}: {k}")
     for pid in KEEPERS + ENVELOPES:
         if not who(pid).get("email"): problems.append(f"no email for {pid} ({CODENAME.get(pid, pid)})")
     for eid in ENVELOPES + [e["id"] for e in CFG["special_envelopes"] if not e.get("optional")]:
@@ -322,21 +376,31 @@ def preflight():
 # ───────────────────────── main ─────────────────────────
 def main():
     log(f"action={ACTION} armed={ARMED} now={iso(NOW)} dry={DRY}")
-    if not DRY and not APP_PW:
-        raise SystemExit("GMAIL_APP_PASSWORD secret is missing")
+    if not DRY and not APP_PW and not SMTP2["HOST"]:
+        log("WARNING: no mail route configured; the clock and the site still run")
 
     if ACTION == "test":
         test_preview(); return
 
     if STATE["last_pulse"] is None:
         STATE["last_pulse"] = iso(NOW); STATE["history"].append({"event": "born", "at": iso(NOW)})
+    if STATE["last_human_pulse"] is None:
+        STATE["last_human_pulse"] = STATE["last_pulse"]
 
     # 1) look for signs of life
     pulse = NOW if ACTION == "pulse" else find_pulse(parse(STATE["last_pulse"]))
+    source = (os.environ.get("PULSE_SOURCE") or ("manual" if ACTION == "pulse" else "email"))[:80]
+    automatic = source.lower().startswith(tuple(CFG.get("auto_sources", ["iphone"])))
+    cap = CFG.get("auto_pulse_cap_days", 90)
+    if pulse and automatic and (pulse - parse(STATE["last_human_pulse"])).days > cap:
+        # The phone moving isn't proof it's Adam carrying it. Past the cap, only Adam himself counts.
+        log(f"automatic pulse ignored: no human check-in for over {cap} days")
+        STATE["auto_ignored"] = iso(pulse); pulse = None
     if pulse and pulse > parse(STATE["last_pulse"]):
-        log(f"pulse detected at {iso(pulse)}")
+        log(f"pulse detected at {iso(pulse)} ({source})")
+        if not automatic: STATE["last_human_pulse"] = iso(pulse)
         STATE["last_pulse"] = iso(pulse); STATE["reminders"] = []
-        STATE["last_pulse_source"] = (os.environ.get("PULSE_SOURCE") or ("manual" if ACTION == "pulse" else "email"))[:80]
+        STATE["last_pulse_source"] = source
         if STATE["fired_at"] and pulse > parse(STATE["fired_at"]):
             resurrect()
 
@@ -358,6 +422,14 @@ def main():
                 subj, paras = msg_reminder(silent, fires_at, final)
                 send("owner", OWNER, subj, paras, test=True)  # always to Adam
                 STATE["reminders"].append(iso(NOW))
+        human_age = (NOW - parse(STATE["last_human_pulse"])).days
+        if silent < ci and human_age >= cap - 14 and ACTION == "run":
+            lr = STATE.get("human_reminded")
+            if not lr or (NOW - parse(lr)).days >= 3:
+                send("owner", OWNER, "[HEINZisDead] HUMAN CHECK-IN NEEDED",
+                     [f"Your phone has been checking in for you, but you haven't personally checked in for {human_age} days.",
+                      f"After {cap} days, phone pulses stop counting and the normal countdown starts. Reply to this email to reset."], test=True)
+                STATE["human_reminded"] = iso(NOW)
         # monthly health report on the 1st
         if NOW.day == 1 and ACTION == "run":
             probs = preflight()
@@ -373,6 +445,9 @@ def main():
             if NOW >= stage_due(stage, fired):
                 release(stage, fired)
 
+    if STATE["fired_at"]:
+        delivery_report()
+
     word = "ENDED" if STATE["fired_at"] else ("SILENT" if silent >= ci else "LIVE")
     if not ARMED and not STATE["fired_at"]: word = "ARMING"
     rez = next((h["at"] for h in reversed(STATE["history"]) if h["event"] == "resurrected"), None)
@@ -381,6 +456,25 @@ def main():
     save_json(STATE_PATH, STATE)
     write_status(word, silent)
     log(f"state={word} silent={silent}d fires_at={iso(fires_at)}")
+
+
+def delivery_report():
+    """After firing, the Keepers get a running delivery log. Anyone the machine couldn't reach
+    (no email, bounced, mail route down) is listed so a Keeper can deliver it by hand."""
+    misses = sorted({k for k in STATE["failures"] if not k.endswith(":DELIVERY REPORT")} |
+                    {k for k in STATE.get("skipped", {}) if k.startswith("noemail:")})
+    sig = hashlib.sha256(json.dumps(misses).encode()).hexdigest()[:12]
+    if not misses or STATE["reported"].get("sig") == sig: return
+    lines = []
+    for m in misses:
+        pid = m.split(":", 1)[1] if m.startswith("noemail:") else m.split(":", 1)[0]
+        what = "no email on file" if m.startswith("noemail:") else m.split(":", 1)[1]
+        lines.append(f"• {html.escape(name(pid))} ({html.escape(CODENAME.get(pid, pid))}): {html.escape(what)}")
+    paras = ["The machine couldn't reach these people. It keeps retrying every day, but don't wait on it:", "<br>".join(lines),
+             "Contact them yourself and point them to the site. Envelope links come from the machine only, so ask them to check spam and the address on file."]
+    for k in KEEPERS:
+        send(k, who(k).get("email"), "DELIVERY REPORT", [f"{html.escape(name(k))},"] + paras, ("THE SIGNAL", SITE) if SITE else None)
+    STATE["reported"] = {"sig": sig, "at": iso(NOW)}
 
 
 def resurrect():
@@ -414,8 +508,8 @@ if __name__ == "__main__":
     try:
         main()
     finally:
-        if _smtp is not None:
-            try: _smtp.quit()
+        for c in _routes.values():
+            try: c.quit()
             except Exception: pass
         if DRY:
             print(json.dumps({"outbox": len(OUTBOX)}))

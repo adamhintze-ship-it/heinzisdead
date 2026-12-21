@@ -3,6 +3,7 @@ name: Last Transmission
 on:
   schedule:
     - cron: "17 15 * * *"   # every day, 8:17 am Mountain
+    - cron: "47 3 * * *"    # backup run, 8:47 pm Mountain (GitHub sometimes skips scheduled runs)
   workflow_dispatch:
     inputs:
       action:
@@ -17,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # lets the switch keep its own schedule switched on
 
 concurrency:
   group: last-transmission
@@ -38,7 +40,13 @@ jobs:
           MASTER_KEY: ${{ secrets.MASTER_KEY }}
           RECIPIENTS: ${{ secrets.RECIPIENTS }}
           SHARE_D: ${{ secrets.SHARE_D }}
-        run: python3 engine/switch.py
+          SMTP2_HOST: ${{ secrets.SMTP2_HOST }}
+          SMTP2_PORT: ${{ secrets.SMTP2_PORT }}
+          SMTP2_USER: ${{ secrets.SMTP2_USER }}
+          SMTP2_PASS: ${{ secrets.SMTP2_PASS }}
+          SMTP2_FROM: ${{ secrets.SMTP2_FROM }}
+        # One automatic retry after 5 minutes if anything crashes.
+        run: python3 engine/switch.py || (sleep 300 && python3 engine/switch.py)
 
       # Always save state, even if a send failed halfway, so nobody gets an email twice.
       # The daily commit also keeps the repo active, so GitHub never pauses the schedule.
@@ -51,3 +59,11 @@ jobs:
           git commit -m "signal check $(date -u +%F)" || exit 0
           for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
           exit 1
+
+      # GitHub pauses scheduled workflows in repos with no activity for 60 days.
+      # Re-enabling it every run resets that clock, so the schedule never goes to sleep.
+      - name: Keep the schedule awake
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/transmission.yml/enable" || true
