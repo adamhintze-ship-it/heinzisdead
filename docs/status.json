@@ -1,7 +1,7 @@
 {
   "armed": false,
-  "checked_at": "2026-12-23T10:54:35Z",
-  "days_silent": 1,
+  "checked_at": "2026-12-23T20:39:04Z",
+  "days_silent": 2,
   "fired_at": null,
   "last_pulse": "2026-12-21",
   "name": "HEINZisDead",
